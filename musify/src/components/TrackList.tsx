@@ -44,7 +44,7 @@ export default function TrackList({ tracks, loading, emptyMessage = 'No tracks f
   return (
     <div className="flex flex-col gap-[1px]">
       {tracks.map((track, i) => (
-        <TrackRow key={track.id} track={track} index={i} queue={tracks} />
+        <TrackRow key={track.eventId || `${track.id}:${i}`} track={track} index={i} queue={tracks} />
       ))}
     </div>
   )

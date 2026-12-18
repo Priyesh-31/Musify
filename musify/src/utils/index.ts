@@ -1,6 +1,6 @@
 /** Format seconds → "m:ss" */
 export function fmtTime(s: number): string {
-  const secs = Math.floor(s || 0)
+  const secs = Math.max(0, Math.floor(s || 0))
   const m = Math.floor(secs / 60)
   const r = secs % 60
   return `${m}:${r < 10 ? '0' : ''}${r}`

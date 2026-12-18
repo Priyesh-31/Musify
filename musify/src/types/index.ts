@@ -1,5 +1,9 @@
 // ─── Core track type ───────────────────────────────────────
 export interface Track {
+  eventId?: string
+  playedAt?: string
+  releaseDate?: string
+  explicit?: boolean
   id: number | string
   title: string
   artist: string
@@ -13,6 +17,8 @@ export interface Track {
 
 // ─── iTunes API raw response ────────────────────────────────
 export interface ItunesResult {
+  releaseDate?: string
+  trackExplicitness?: string
   trackId: number
   trackName: string
   artistName: string
@@ -42,6 +48,7 @@ export interface JamendoTrack {
 
 // ─── Collection metadata ────────────────────────────────────
 export interface CollectionMeta {
+  query?: string
   title: string
   subtitle?: string
   icon?: string
@@ -49,7 +56,11 @@ export interface CollectionMeta {
 }
 
 // ─── Player / App state ─────────────────────────────────────
-export type ViewId = 'home' | 'search' | 'charts' | 'liked' | 'recent' | 'collection'
+export type ViewId = 'home' | 'search' | 'charts' | 'liked' | 'recent' | 'collection' | 'playlist' | 'settings' | 'activity' | 'lyrics'
+
+export interface User { id: string; name: string; email: string }
+export interface SavedPlaylist { id: string; name: string; description: string; cover: string; tracks: Track[]; trackCount: number; revision?: number; nextOffset?: number | null }
+export interface PendingChange { id: string; method: string; path: string; body?: unknown; error?: string }
 
 export interface PlayerState {
   currentTrack: Track | null

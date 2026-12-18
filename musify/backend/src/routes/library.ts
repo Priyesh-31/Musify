@@ -1,160 +1,46 @@
 import { Router } from 'express'
 import { z } from 'zod'
 import { prisma } from '../db.js'
-import { getOrCreateUser } from '../lib/users.js'
-import { normalizeTrack, upsertTrack } from '../lib/tracks.js'
-
-const initSchema = z.object({
-  deviceId: z.string().trim().min(8).max(128),
-})
-
-const trackSchema = z.object({
-  id: z.union([z.string(), z.number()]),
-  title: z.string(),
-  artist: z.string(),
-  album: z.string().optional().default(''),
-  art: z.string().optional().default(''),
-  preview: z.string().optional().default(''),
-  duration: z.number().int().nonnegative(),
-  genre: z.string().optional(),
-  source: z.string().optional(),
-})
-
-const likeBodySchema = z.object({
-  deviceId: z.string().trim().min(8).max(128),
-  track: trackSchema,
-})
-
-const recentBodySchema = z.object({
-  deviceId: z.string().trim().min(8).max(128),
-  track: trackSchema,
-})
-
-const deviceQuerySchema = z.object({
-  deviceId: z.string().trim().min(8).max(128),
-  limit: z.coerce.number().int().min(1).max(200).optional(),
-})
+import { upsertTrack, storedTrackId, trackDto } from '../lib/tracks.js'
+import { authenticate } from '../lib/auth.js'
+import { asyncRoute, pagination, trackSchema } from '../lib/http.js'
 
 export const libraryRouter = Router()
-
-libraryRouter.post('/init', async (req, res) => {
-  const parsed = initSchema.safeParse(req.body)
-  if (!parsed.success) {
-    return res.status(400).json({ error: 'Invalid body', details: parsed.error.flatten() })
-  }
-
-  const user = await getOrCreateUser(parsed.data.deviceId)
-  return res.json({ userId: user.id, deviceId: user.deviceId })
-})
-
-libraryRouter.get('/', async (req, res) => {
-  const parsed = deviceQuerySchema.safeParse(req.query)
-  if (!parsed.success) {
-    return res.status(400).json({ error: 'Invalid query', details: parsed.error.flatten() })
-  }
-
-  const { deviceId, limit = 50 } = parsed.data
-  const user = await getOrCreateUser(deviceId)
-
+libraryRouter.use(authenticate)
+libraryRouter.get('/liked-ids', asyncRoute(async (req, res) => {
+  const { cursor } = z.object({ cursor: z.string().max(400).optional() }).parse(req.query)
+  const userId = res.locals.user.id as string
+  const rows = await prisma.userLike.findMany({ where: { userId }, orderBy: { trackId: 'asc' },
+    select: { trackId: true, track: { select: { externalId: true } } }, take: 1001,
+    ...(cursor ? { cursor: { userId_trackId: { userId, trackId: cursor } }, skip: 1 } : {}),
+  })
+  const page = rows.slice(0, 1000)
+  res.json({ ids: page.map(x => x.track.externalId || x.trackId), nextCursor: rows.length > 1000 ? page[page.length - 1].trackId : null })
+}))
+libraryRouter.get('/', asyncRoute(async (req, res) => {
+  const { limit, offset } = pagination.parse(req.query)
+  const userId = res.locals.user.id as string
   const [likes, recents] = await Promise.all([
-    prisma.userLike.findMany({
-      where: { userId: user.id },
-      orderBy: { createdAt: 'desc' },
-      include: { track: true },
-      take: limit,
-    }),
-    prisma.userRecent.findMany({
-      where: { userId: user.id },
-      orderBy: { playedAt: 'desc' },
-      include: { track: true },
-      take: limit,
-    }),
+    prisma.userLike.findMany({ where: { userId }, orderBy: [{ createdAt: 'desc' }, { trackId: 'asc' }], include: { track: true }, skip: offset, take: limit }),
+    prisma.userRecent.findMany({ where: { userId }, orderBy: [{ playedAt: 'desc' }, { id: 'asc' }], include: { track: true }, skip: offset, take: limit }),
   ])
-
-  return res.json({
-    likes: likes.map((x: { track: unknown } & Record<string, unknown>) => x.track),
-    recents: recents.map((x: { track: unknown } & Record<string, unknown>) => x.track),
-  })
-})
-
-libraryRouter.post('/likes', async (req, res) => {
-  const parsed = likeBodySchema.safeParse(req.body)
-  if (!parsed.success) {
-    return res.status(400).json({ error: 'Invalid body', details: parsed.error.flatten() })
-  }
-
-  const { deviceId, track } = parsed.data
-  const user = await getOrCreateUser(deviceId)
-  const savedTrack = await upsertTrack(track)
-
-  await prisma.userLike.upsert({
-    where: {
-      userId_trackId: {
-        userId: user.id,
-        trackId: String(savedTrack.id),
-      },
-    },
-    create: {
-      userId: user.id,
-      trackId: String(savedTrack.id),
-    },
-    update: {},
-  })
-
-  return res.status(201).json({ ok: true })
-})
-
-libraryRouter.delete('/likes/:trackId', async (req, res) => {
-  const parsed = deviceQuerySchema.safeParse(req.query)
-  if (!parsed.success) {
-    return res.status(400).json({ error: 'Invalid query', details: parsed.error.flatten() })
-  }
-
-  const trackId = String(req.params.trackId)
-  const user = await getOrCreateUser(parsed.data.deviceId)
-
-  await prisma.userLike.deleteMany({
-    where: {
-      userId: user.id,
-      trackId,
-    },
-  })
-
-  return res.json({ ok: true })
-})
-
-libraryRouter.post('/recents', async (req, res) => {
-  const parsed = recentBodySchema.safeParse(req.body)
-  if (!parsed.success) {
-    return res.status(400).json({ error: 'Invalid body', details: parsed.error.flatten() })
-  }
-
-  const { deviceId, track } = parsed.data
-  const user = await getOrCreateUser(deviceId)
-  const normalized = normalizeTrack(track)
-  await upsertTrack(normalized)
-
-  // Keep recent table compact by removing old duplicates for this user/track first.
-  await prisma.userRecent.deleteMany({ where: { userId: user.id, trackId: String(normalized.id) } })
-  await prisma.userRecent.create({
-    data: {
-      userId: user.id,
-      trackId: String(normalized.id),
-    },
-  })
-
-  const stale = await prisma.userRecent.findMany({
-    where: { userId: user.id },
-    orderBy: { playedAt: 'desc' },
-    skip: 100,
-    select: { id: true },
-  })
-
-  if (stale.length) {
-    await prisma.userRecent.deleteMany({
-      where: { id: { in: stale.map((x: { id: string }) => x.id) } },
-    })
-  }
-
-  return res.status(201).json({ ok: true })
-})
+  res.json({ likes: likes.map(x => trackDto(x.track)), recents: recents.map(x => ({ ...trackDto(x.track), eventId: x.eventId || x.id, playedAt: x.playedAt })), nextOffset: Math.max(likes.length, recents.length) === limit ? offset + limit : null })
+}))
+libraryRouter.post('/likes', asyncRoute(async (req, res) => {
+  const { track } = z.object({ track: trackSchema }).parse(req.body)
+  const userId = res.locals.user.id as string
+  const saved = await upsertTrack(track, userId)
+  await prisma.userLike.upsert({ where: { userId_trackId: { userId, trackId: saved.id } }, create: { userId, trackId: saved.id }, update: {} })
+  res.status(201).json({ ok: true })
+}))
+libraryRouter.delete('/likes/:trackId', asyncRoute(async (req, res) => {
+  await prisma.userLike.deleteMany({ where: { userId: res.locals.user.id, trackId: storedTrackId(res.locals.user.id, req.params.trackId) } })
+  res.json({ ok: true })
+}))
+libraryRouter.post('/recents', asyncRoute(async (req, res) => {
+  const { track, eventId, playedAt } = z.object({ track: trackSchema, eventId: z.string().uuid(), playedAt: z.string().datetime() }).parse(req.body)
+  const userId = res.locals.user.id as string
+  const saved = await upsertTrack(track, userId)
+  await prisma.userRecent.upsert({ where: { userId_eventId: { userId, eventId } }, create: { userId, eventId, trackId: saved.id, playedAt: new Date(Math.min(Date.parse(playedAt), Date.now())) }, update: {} })
+  res.status(201).json({ ok: true })
+}))

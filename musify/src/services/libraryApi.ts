@@ -1,82 +1,44 @@
-import type { Track } from '@/types'
+import type { Track, User, SavedPlaylist } from '@/types'
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:4000'
-const DEVICE_ID_KEY = 'musify-device-id'
-
-function getOrCreateDeviceId() {
-  const existing = localStorage.getItem(DEVICE_ID_KEY)
-  if (existing) return existing
-
-  const next = (globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`).replace(/\s+/g, '')
-  localStorage.setItem(DEVICE_ID_KEY, next)
-  return next
+function resolveApiBase() {
+  const configured = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
+  if (!configured || !import.meta.env.DEV) return configured
+  const url = new URL(configured, location.origin)
+  const loopback = ['localhost', '127.0.0.1']
+  if (loopback.includes(url.hostname) && loopback.includes(location.hostname)) url.hostname = location.hostname
+  return url.toString().replace(/\/$/, '')
 }
-
-const session = {
-  initialized: false,
-  initPromise: null as Promise<void> | null,
-  deviceId: '',
+export const API_BASE = resolveApiBase()
+export class ApiError extends Error {
+  constructor(public status: number, message: string) { super(message) }
 }
-
-export async function initLibrarySession() {
-  if (session.initialized) return
-  if (session.initPromise) return session.initPromise
-
-  session.deviceId = getOrCreateDeviceId()
-  session.initPromise = fetch(`${API_BASE}/api/library/init`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ deviceId: session.deviceId }),
+export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  let account: { id: string } | null = null
+  try { account = JSON.parse(localStorage.getItem('musify-account') || 'null') } catch { /* No cached account. */ }
+  const res = await fetch(API_BASE + '/api' + path, {
+    ...init, credentials: 'include', signal: init.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000),
+    headers: { 'Content-Type': 'application/json', 'X-Musify-Request': '1', ...(account && !path.startsWith('/auth/') ? { 'X-Musify-Account': account.id } : {}), ...init.headers },
   })
-    .then(() => {
-      session.initialized = true
-    })
-    .catch(() => {
-      // Keep UI functional in offline mode; retry next call.
-      session.initialized = false
-    })
-    .finally(() => {
-      session.initPromise = null
-    })
-
-  return session.initPromise
+  const data = await res.json().catch(() => {
+    if (res.ok) throw new Error('Invalid response from the server. Please retry.')
+    return {}
+  }) as { error?: string } & T
+  if (!res.ok) throw new ApiError(res.status, data.error || 'Request failed (' + res.status + ')')
+  return data
 }
-
-async function withDeviceId(): Promise<string> {
-  await initLibrarySession()
-  return session.deviceId || getOrCreateDeviceId()
+export const getSession = () => api<{ user: User }>('/auth/me')
+export async function fetchLikedIds() {
+  const ids: string[] = []
+  let cursor: string | null = null
+  do {
+    const page: { ids: string[]; nextCursor: string | null } = await api('/library/liked-ids' + (cursor ? '?cursor=' + encodeURIComponent(cursor) : ''))
+    ids.push(...page.ids); cursor = page.nextCursor
+  } while (cursor)
+  return ids
 }
-
-export async function fetchLibraryState() {
-  const deviceId = await withDeviceId()
-  const res = await fetch(`${API_BASE}/api/library?deviceId=${encodeURIComponent(deviceId)}`)
-  if (!res.ok) {
-    throw new Error('Failed to fetch library state')
-  }
-  return (await res.json()) as { likes: Track[]; recents: Track[] }
-}
-
-export async function persistLike(track: Track) {
-  const deviceId = await withDeviceId()
-  await fetch(`${API_BASE}/api/library/likes`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ deviceId, track }),
-  })
-}
-
-export async function removeLike(trackId: string | number) {
-  const deviceId = await withDeviceId()
-  await fetch(`${API_BASE}/api/library/likes/${encodeURIComponent(String(trackId))}?deviceId=${encodeURIComponent(deviceId)}`, {
-    method: 'DELETE',
-  })
-}
-
-export async function addRecent(track: Track) {
-  const deviceId = await withDeviceId()
-  await fetch(`${API_BASE}/api/library/recents`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ deviceId, track }),
-  })
-}
+export const fetchLibraryState = (offset = 0) => api<{ likes: Track[]; recents: Track[]; nextOffset: number | null }>('/library?limit=100&offset=' + offset)
+export const fetchPlaylists = (offset = 0) => api<{ playlists: SavedPlaylist[]; nextOffset: number | null }>('/playlists?limit=50&offset=' + offset)
+export const fetchPlaylist = (id: string, offset = 0) => api<{ playlist: SavedPlaylist; nextOffset: number | null }>('/playlists/' + encodeURIComponent(id) + '?limit=100&offset=' + offset)
+export const persistLike = (track: Track) => api('/library/likes', { method: 'POST', body: JSON.stringify({ track }) })
+export const removeLike = (id: string | number) => api('/library/likes/' + encodeURIComponent(id), { method: 'DELETE' })
+export const addRecent = (track: Track) => api('/library/recents', { method: 'POST', body: JSON.stringify({ track, eventId: track.eventId, playedAt: track.playedAt }) })

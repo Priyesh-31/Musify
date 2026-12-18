@@ -14,8 +14,8 @@ export default {
         blue:    '#4da3ff',
         purple:  '#9b5de5',
         tx:      '#edf0f7',
-        tx2:     '#7e8898',
-        tx3:     '#3d4455',
+        tx2:     '#a3adbd',
+        tx3:     '#8693aa',
       },
       fontFamily: {
         syne: ['Syne', 'sans-serif'],

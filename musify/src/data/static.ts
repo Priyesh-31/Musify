@@ -38,9 +38,9 @@ export const MADE_FOR_YOU = [
   // Hollywood & International Mix
   { name: 'Daily Mix 1',     desc: 'Electronic & Chill', emoji: '🎛️', query: 'electronic chill ambient' },
   { name: 'Time Capsule',    desc: 'Songs from 2018',    emoji: '⏰', query: 'top hits 2018' },
-  { name: 'Discover Weekly', desc: 'New picks for you',  emoji: '🔭', query: 'indie alternative discovery' },
-  { name: 'Release Radar',   desc: 'Fresh drops',        emoji: '📡', query: 'new pop releases 2024' },
-  { name: 'On Repeat',       desc: 'Your favourites',    emoji: '🔁', query: 'pop hits classic' },
+  { name: 'Indie Discovery', desc: 'Explore indie music',  emoji: '🔭', query: 'indie alternative discovery' },
+  { name: 'Release Radar',   desc: 'Fresh drops',        emoji: '📡', query: 'new pop releases ' + new Date().getFullYear() },
+  { name: 'Pop Essentials',       desc: 'Pop favourites',    emoji: '🔁', query: 'pop hits classic' },
   { name: 'Chill Mix',       desc: 'Low energy vibes',   emoji: '🌙', query: 'ambient slow chill' },
   // Indian Mix
   { name: 'Bollywood Hits',  desc: 'Top Bollywood songs', emoji: '🎬', query: 'bollywood top hits songs' },
@@ -64,7 +64,7 @@ export const SIDEBAR_PLAYLISTS: Playlist[] = [
 
 export const CHART_GENRES = [
   // Hollywood & International
-  { label: 'Top 100',    query: 'top hits 2024' },
+  { label: 'Popular',    query: 'top hits ' + new Date().getFullYear() },
   { label: 'Pop',        query: 'pop hits' },
   { label: 'Electronic', query: 'electronic dance' },
   { label: 'Hip-Hop',    query: 'hip hop hits' },

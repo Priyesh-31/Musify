@@ -1,0 +1,15 @@
+{
+  "name": "musify-project",
+  "private": true,
+  "scripts": {
+    "setup": "npm --prefix musify ci && npm --prefix musify/backend ci && npm --prefix musify/backend run prisma:generate",
+    "dev": "node scripts/dev.mjs",
+    "frontend:dev": "npm --prefix musify run frontend:dev",
+    "backend:dev": "npm --prefix musify/backend run dev",
+    "build": "npm --prefix musify run build && npm --prefix musify/backend run build",
+    "lint": "npm --prefix musify run lint",
+    "test": "npm --prefix musify test && npm --prefix musify/backend test",
+    "test:e2e": "npm --prefix musify run test:e2e",
+    "db:migrate": "npm --prefix musify/backend run prisma:deploy"
+  }
+}
